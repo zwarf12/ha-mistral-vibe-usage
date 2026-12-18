@@ -172,3 +172,15 @@
   explicit fallback schedule). Requires concurrent administrative flows; HA setup_lock
   serializes them (no corruption, just a duplicate cycle). Coalescing/single-flight
   reload machinery rejected as disproportionate complexity. Documented, not fixed.
+
+### 2026-12-18 — Subtask C (config_flow.py) DONE — commits 25072902, b8dc5de, b2018e4
+- Delivered: user/reauth/options flows, key validation w/ 15s deadline, hard-fail
+  missing_permission on budget 403 at setup, invalid_admin_auth distinct, unique_id=
+  customer_id, listener-safe reauth (incl. unchanged-entry reload fix), guarded
+  OptionsFlowWithReload base, scan-interval options 300..86400.
+- Findings: C-F1 HIGH reauth zero-reload on unchanged entry (FIXED + regression
+  tested 4/4 matrix), C-F2 already_in_progress abort untranslated on HA 2025.1.4
+  (LOW; fix = E translation, noted above), C-F3 init_data retention (accepted +
+  docstring), C-F4 README plaintext storage (FIXED), C-F5 F test-contract (noted),
+  residual LOW concurrent-flow double-reload (accepted, documented).
+- Final verifier: 19/19 functional flow tests PASS on HA 2025.1.4; ruff clean.
