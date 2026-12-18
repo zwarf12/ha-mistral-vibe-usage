@@ -133,3 +133,18 @@
   timestamps -> field-specific MistralResponseError; (5) naive timestamps are
   ACCEPTED as UTC (reconciliation), only unparseable/wrong-type raise;
   (6) deep-JSON and deep-decimal RecursionError -> MistralResponseError tests.
+
+### 2026-12-18 — Subtask B (api.py) DONE — commits ba9dd82, 34a6e86, 639a956
+- Delivered: full API client (~740 lines): exception hierarchy, 8 frozen dataclasses,
+  pure tolerant parsers, MistralClient (Bearer/x-api-key, 10s timeout, allow_redirects=False,
+  10 MiB cap, budget-403 degradation, admin route fallback).
+- Review round 1 findings: redirect x-api-key cross-origin leak (REAL, fixed
+  allow_redirects=False), unbounded body read (REAL, fixed 10 MiB cap), exception
+  __context__ header retention (REAL but ACCEPTED low - HA logging verified safe),
+  OverflowError boundary timestamps (REAL, fixed), RecursionError deep JSON (REAL, fixed).
+- Fix re-review findings: gzip decompress-before-cap on aiohttp 3.11 (REAL, ACCEPTED +
+  documented after adjudication - custom decoder rejected as +80 lines risky state machine
+  for no new trust boundary), chunks retention during json.loads (REAL, fixed del chunks),
+  content_length AttributeError on pinned HA mock (REAL, fixed getattr).
+- Final verifier: PASS all checks incl. pinned HA 2025.1.4 + aiohttp 3.11.11 harness
+  (2 passed with pycares==4.4.0 pin). Accepted residuals documented in DEV-NOTES.
