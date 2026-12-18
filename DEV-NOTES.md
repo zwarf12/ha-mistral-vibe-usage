@@ -1,0 +1,72 @@
+# DEV-NOTES.md — Mistral Vibe Usage
+
+## Current TODO / open problems
+- M3 in progress: 6 parallel planner subagents (A scaffold, B api, C config flow,
+  D coordinator+sensors, E translations, F tests). Then M4 sequential implementation
+  A→B→C→D→E→F, each with redteam×3 + verifier review loop. Then M5 final review.
+- Test harness pin for Python 3.12 still to be determined (subtask F).
+
+## Log
+
+### 2026-12-18 — M3 complete: 6 plans delivered, cross-subtask conflicts reconciled
+- All planners done (A scaffold, B api, C config flow, D coordinator+sensors,
+  E translations, F tests). Detailed per-subtask plans held by the orchestrator outside
+  this repo; decisions consolidated in AGENTS.md.
+- F verified via PyPI: pytest-homeassistant-custom-component==0.13.205 is the
+  newest py3.12-compatible harness (pins HA 2025.1.4); 0.13.206 needs py3.13.
+  No Dockerfile change / container restart needed.
+- Compatibility facts verified against HA wheels: OptionsFlowWithReload only in
+  HA 2025.8+; MONETARY in 2024.12+ (TOTAL only); UnitOfRatio only 2026.7+;
+  UpdateFailed retry_after native only 2025.12+.
+- Decisions: C owns config_flow.py only, D owns __init__.py incl. guarded legacy
+  listener; budget 403 hard-fail at setup / degrade at runtime; reauth
+  listener-safe branch approved; elapsed clamped at 0; single CI workflow
+  validate.yml; admin polls 6h w/ 7-day lookback; one device per customer;
+  fetched_at is the "now" source for derived sensors; pace requires unique
+  month-window reset match else unavailable.
+
+### 2026-12-18 — Research & classification
+- Task classified MULTIPLE (greenfield HACS integration, 6 subtasks).
+- Endpoint behavior was live-verified with a real key (read-only GETs); account values
+  omitted - use synthetic fixtures. Verified endpoints: whoami / billing/subscription /
+  billing/budget.
+- Discovered endpoints from installed Vibe CLI package: vibe/app_server/_billing.py;
+  public billing API paths `billing/subscription`, `billing/budget` under api_base + `/v1`;
+  auth = `Authorization: Bearer <key>` (platform_auth/_api_key.py).
+- Official docs: endpoints now documented under "Beta Billing"
+  (docs.mistral.ai/api/endpoint/beta/billing, openapi.yaml). Admin API is
+  Enterprise-only; standard key → 401 {"detail":"Invalid API Key"} (verified).
+- Key nuances found via research subagents: windows[] can contain month/week/5h
+  inner windows; usage_percentage may exceed 100 (PAYG); 403 = permission OR no
+  seat; `merged` field undocumented (ignore); /admin/usage inner row schema
+  unstable (no cost sensors from it); spend-limit deprecated → spending-cap;
+  analytics route drift /vibe/usage/... vs /vibe/code/usage/... (try both).
+- Pace math: third parties either refuse (ai-usagebar) or hardcode 30d (PhoneBox,
+  wrong). Decision: derive exact window start from window name (calendar month /
+  7d / 5h).
+- HA architecture research: runtime_data typing, two coordinators (primary+admin),
+  config flow with key validation + reauth, unique_id=customer_id, MONETARY/
+  TIMESTAMP sensor semantics, translations/en.json literal text, manifest key
+  order, HACS brand icon at brand/icon.png, CI = hacs/action + hassfest + pytest.
+- Container constraint discovered: Python 3.12.3 → current pytest-homeassistant
+  needs 3.14; must pin legacy pytest-homeassistant-custom-component compatible
+  with HA ≤2025.1, and write integration code with wide-compat APIs.
+
+### 2026-12-18 — M2 big-picture approved by user
+- Repo identity: https://github.com/zwarf12/ha-mistral-vibe-usage.
+- Admin API support: INCLUDED in v0.1.0 (stable sensors only: rate limits +
+  daily vibe token analytics; no /admin/usage cost rows).
+- Brand icon: generate placeholder programmatically.
+- Contracts fixed in AGENTS.md (const.py values, api.py dataclasses/exceptions,
+  config entry shape, sensor key set, pace function signatures).
+
+### 2026-12-18 — Fix round 2: validation workflow risk acceptance
+- Official `hacs/action` and `home-assistant/actions/hassfest` actions execute mutable
+  GHCR container images (`ghcr.io/hacs/action:main` and
+  `ghcr.io/home-assistant/hassfest:latest`) even when action refs are SHA-pinned.
+  Accepted risk for this validation-only workflow (`contents:read`, no secrets, no
+  `pull_request_target`). Mitigations: full-SHA action pins, weekly Dependabot, and
+  `persist-credentials: false` on checkout. Residual risk: the images themselves are
+  mutable upstream and the HACS action receives `github.token` by default. Custom
+  digest-pinned wrapper steps were considered and rejected because HACS catalog
+  submission docs require the official actions.

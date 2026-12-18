@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+home-assistant.log*
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.env
+secrets.yaml
+.storage/
+.vibe
+*.pem
+id_rsa*
+*.key
+
+# Container environment config (not project source)
+.container/
