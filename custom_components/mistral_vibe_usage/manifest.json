@@ -1,0 +1,12 @@
+{
+  "domain": "mistral_vibe_usage",
+  "name": "Mistral Vibe Usage",
+  "codeowners": ["@zwarf12"],
+  "config_flow": true,
+  "documentation": "https://github.com/zwarf12/ha-mistral-vibe-usage",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/zwarf12/ha-mistral-vibe-usage/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

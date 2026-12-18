@@ -1,0 +1,25 @@
+[project]
+name = "mistral-vibe-usage"
+version = "0.1.0"
+description = "Home Assistant sensors for Mistral Vibe Code and API budgets"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "zwarf12" }]
+dependencies = []
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.black]
+target-version = ["py312"]
+line-length = 88
