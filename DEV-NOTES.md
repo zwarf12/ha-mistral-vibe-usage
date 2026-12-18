@@ -184,3 +184,18 @@
   docstring), C-F4 README plaintext storage (FIXED), C-F5 F test-contract (noted),
   residual LOW concurrent-flow double-reload (accepted, documented).
 - Final verifier: 19/19 functional flow tests PASS on HA 2025.1.4; ruff clean.
+
+### 2026-12-18 — Subtask D fix round 1
+- D-F1/D-F5: sanitize Retry-After for both old-HA interval fallback and native
+  error attributes, and apply it to the initial Admin refresh before forwarding.
+- D-F2: keep the used sensor's state_class static TOTAL; make it unavailable when
+  no trustworthy tz-aware period start exists so missing context cannot corrupt sums.
+- D-F3: accept only three-uppercase-letter currency codes and gate monetary/pace
+  values; percentage, projection, reset, and days remain currency-independent.
+- D-F4: reject non-finite, >=1e15 (a conservative product limit), or over-255-character
+  numeric states at derivation and entity boundaries instead of clamping or raising.
+- Policy (a): retry clamp is [60s, 24h]. The floor matches the Vibe CLI refresh
+  limit; the ceiling is documented policy, so larger server values retry earlier
+  than requested. Policy (b): D-F2 uses unavailability, not dynamic state_class,
+  because the prototyped toggling still corrupted statistics across context
+  transitions and caused state_class_removed repairs and capability flapping.
