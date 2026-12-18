@@ -148,3 +148,22 @@
   content_length AttributeError on pinned HA mock (REAL, fixed getattr).
 - Final verifier: PASS all checks incl. pinned HA 2025.1.4 + aiohttp 3.11.11 harness
   (2 passed with pycares==4.4.0 pin). Accepted residuals documented in DEV-NOTES.
+
+### 2026-12-18 — Subtask C fix round 1 done; notes for E and F
+- C-F1 fixed: reauth listener branch captures async_update_entry bool; schedules
+  async_schedule_reload once when entry unchanged (regression test failed pre-fix,
+  4/4 matrix passes post-fix on HA 2025.1.4).
+- C-F3: docstring corrected (HA retains init_data; do not mutate it - prototyped
+  and rejected: ghost-flow index bugs).
+- C-F4: README now states keys are plaintext in .storage/core.config_entries and
+  included in full backups.
+- NOTE FOR E: add literal abort translation "already_in_progress": "Configuration
+  flow is already in progress" to strings.json + translations/en.json (HA 2025.1.4
+  emits this abort when a user flow for the same customer starts while reauth is
+  pending; HA 2025.8+ emits already_configured instead; core does NOT translate it
+  for custom integrations on 2025.1.4). Keep raise_on_progress default True.
+- NOTE FOR F: (1) scope no-canary assertions to caplog + FORM/ABORT results only -
+  CREATE_ENTRY result["data"] necessarily contains the key (assert field-by-field
+  without printing); (2) add the 4-case reauth reload matrix incl. unchanged
+  key/title + listener; (3) version-aware abort test: pending-reauth + user flow ->
+  already_in_progress on HA 2025.1.4, already_configured on 2025.8+.

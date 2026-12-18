@@ -131,3 +131,5 @@ windows make those values unavailable.
 
 Primary and admin API keys are stored in the Home Assistant config entry, used
 only against Mistral endpoints, and never logged.
+
+The primary API key and any configured admin API key are stored unencrypted (plaintext) in .storage/core.config_entries. Full Home Assistant configuration backups include this file; protect those backups because they contain these keys.
