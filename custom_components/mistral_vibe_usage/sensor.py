@@ -39,6 +39,7 @@ _SECONDS_PER_DAY = 86400
 # Conservative product limit: numeric magnitudes must be strictly below 1e15.
 _MAX_ABS_NUMBER = 10**15
 _MAX_ABS_FLOAT = 1e15
+_MAX_ABS_DECIMAL = Decimal(10**15)
 
 BudgetGetter = Callable[[UsageData | None], BudgetDetail | None]
 Derivation = Callable[[UsageData | None, BudgetDetail | None], Any]
@@ -80,7 +81,11 @@ def _finite_value(value: Any) -> Any:
             converted = float(value)
         except (DecimalException, OverflowError, TypeError, ValueError):
             return None
-        if not math.isfinite(converted) or abs(converted) >= _MAX_ABS_FLOAT:
+        if not math.isfinite(converted):
+            return None
+        # Magnitude is checked against the Decimal itself: float() rounds, so
+        # e.g. Decimal("999999999999999.99") must not be rejected via 1e15.
+        if value.copy_abs() >= _MAX_ABS_DECIMAL:
             return None
     try:
         return value if len(str(value)) <= MAX_LENGTH_STATE_STATE else None
