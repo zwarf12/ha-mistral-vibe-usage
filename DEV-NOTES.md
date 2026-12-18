@@ -112,3 +112,24 @@
   `logger.exception`) does not recursively `repr()` `__context__` and was verified
   canary-free on HA 2025.1.4. `allow_redirects=False` removes the demonstrated
   `TooManyRedirects` vector; consumers must not log `repr()` of exception chains.
+
+### 2026-12-18 — Subtask B fix round 2 (FINAL): GZ accepted residual
+- MAX_RESPONSE_BYTES limits bytes delivered to the JSON parser, not peak allocator memory or parsed-object size. On aiohttp 3.11.11 (HA 2025.1.4 pin), automatic decompression can transiently exceed the cap before rejection (measured up to ~141 MiB peak for a 64 MiB gzip bomb); aiohttp 3.14 bounds each decompression step. Accepted for the fixed, trusted HTTPS Mistral endpoints; revisit if endpoints ever become untrusted or if the cap is intended as a hard peak-RAM guarantee. Custom bounded-decompression prototype rejected: +80 lines of security-sensitive state machine (multi-member gzip, flush() not an output bound, deflate sniffing) for no new trust boundary.
+
+### 2026-12-18 — Subtask B fix round 2 done; note for subtask F
+- Fixes: del chunks after join (memory), getattr(response, "content_length", None)
+  (HA test-mock compat). GZ gzip-decompression-before-cap accepted+documented.
+- IMPORTANT for F: when creating the test venv with
+  pytest-homeassistant-custom-component==0.13.205, newer transitively-resolved
+  pycares versions cause an unrelated HA 2025.1.4 teardown-thread assertion.
+  Pin pycares==4.4.0 in the test venv (add to requirements_test.txt if the
+  failure reproduces in F's environment).
+- F plan updates needed (from B fix reviews): (1) aioclient_mock cannot prove
+  allow_redirects=False (it discards the kwarg) - F must spy on session.get or
+  use a real aiohttp test server for the redirect regression; (2) 3xx now maps
+  to MistralResponseError -> C maps to "unknown" (not cannot_connect), D to
+  UpdateFailed; (3) assert MAX_RESPONSE_BYTES=10485760 exact-cap accept /
+  cap+1 reject via both Content-Length and chunked routes; (4) boundary
+  timestamps -> field-specific MistralResponseError; (5) naive timestamps are
+  ACCEPTED as UTC (reconciliation), only unparseable/wrong-type raise;
+  (6) deep-JSON and deep-decimal RecursionError -> MistralResponseError tests.
