@@ -105,3 +105,10 @@
   mutable upstream and the HACS action receives `github.token` by default. Custom
   digest-pinned wrapper steps were considered and rejected because HACS catalog
   submission docs require the official actions.
+
+### 2026-12-18 — Subtask B fix round 1: B-F3 accepted residual
+- B-F3 accepted as low residual risk: `from None` suppresses display but retains
+  `__context__`; standard HA traceback logging (`homeassistant.util.logging.log_exception`,
+  `logger.exception`) does not recursively `repr()` `__context__` and was verified
+  canary-free on HA 2025.1.4. `allow_redirects=False` removes the demonstrated
+  `TooManyRedirects` vector; consumers must not log `repr()` of exception chains.
