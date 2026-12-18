@@ -612,9 +612,10 @@ class MistralClient:
                     )
 
                 try:
+                    content_length = getattr(response, "content_length", None)
                     if (
-                        response.content_length is not None
-                        and response.content_length > MAX_RESPONSE_BYTES
+                        content_length is not None
+                        and content_length > MAX_RESPONSE_BYTES
                     ):
                         raise MistralResponseError(
                             f"Mistral response body exceeds {MAX_RESPONSE_BYTES} "
@@ -633,6 +634,7 @@ class MistralClient:
                             )
                         chunks.append(chunk)
                     body = b"".join(chunks)
+                    del chunks
                 except (aiohttp.ClientError, asyncio.TimeoutError, TimeoutError):
                     raise MistralConnectionError(
                         f"Mistral connection failure at {path}"
