@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TypeAlias
 
 from homeassistant import config_entries as _config_entries
@@ -16,7 +17,11 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from .api import MistralClient
 from .const import CONF_ADMIN_API_KEY, DOMAIN
-from .coordinator import MistralAdminCoordinator, MistralCoordinator
+from .coordinator import (
+    MistralAdminCoordinator,
+    MistralCoordinator,
+    _sanitize_retry_after,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,6 +81,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> b
                 "keeping the coordinator for a later retry",
                 type(err).__name__,
             )
+            retry = getattr(admin_coordinator.last_exception, "retry_after", None)
+            sanitized = _sanitize_retry_after(retry)
+            if sanitized is not None:
+                admin_coordinator.update_interval = timedelta(seconds=sanitized)
 
     entry.runtime_data = MistralRuntimeData(
         client=client,

@@ -15,7 +15,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory
+from homeassistant.const import MAX_LENGTH_STATE_STATE, PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -36,6 +36,9 @@ MONETARY = getattr(SensorDeviceClass, "MONETARY", None)
 
 _HUNDRED = Decimal(100)
 _SECONDS_PER_DAY = 86400
+# Conservative product limit: numeric magnitudes must be strictly below 1e15.
+_MAX_ABS_NUMBER = 10**15
+_MAX_ABS_FLOAT = 1e15
 
 BudgetGetter = Callable[[UsageData | None], BudgetDetail | None]
 Derivation = Callable[[UsageData | None, BudgetDetail | None], Any]
@@ -61,12 +64,28 @@ class PeriodContext:
 
 
 def _finite_value(value: Any) -> Any:
-    """Reject NaN and infinite numeric values without rejecting numeric zero."""
-    if isinstance(value, Decimal):
-        return value if value.is_finite() else None
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    return value
+    """Reject numeric values HA cannot validate or serialize safely."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        return value
+    if isinstance(value, int):
+        if abs(value) >= _MAX_ABS_NUMBER:
+            return None
+    elif isinstance(value, float):
+        if not math.isfinite(value) or abs(value) >= _MAX_ABS_FLOAT:
+            return None
+    else:
+        if not value.is_finite():
+            return None
+        try:
+            converted = float(value)
+        except (DecimalException, OverflowError, TypeError, ValueError):
+            return None
+        if not math.isfinite(converted) or abs(converted) >= _MAX_ABS_FLOAT:
+            return None
+    try:
+        return value if len(str(value)) <= MAX_LENGTH_STATE_STATE else None
+    except (DecimalException, OverflowError, TypeError, ValueError):
+        return None
 
 
 def _finite_decimal(value: Any) -> Decimal | None:
@@ -77,7 +96,22 @@ def _finite_decimal(value: Any) -> Decimal | None:
         parsed = value if isinstance(value, Decimal) else Decimal(str(value))
     except (DecimalException, TypeError, ValueError, OverflowError):
         return None
-    return parsed if parsed.is_finite() else None
+    if not parsed.is_finite():
+        return None
+    safe = _finite_value(parsed)
+    return safe if isinstance(safe, Decimal) else None
+
+
+def _valid_currency(value: Any) -> str | None:
+    """Return a syntactically valid ISO-4217-style currency code."""
+    if not isinstance(value, str) or len(value) != 3:
+        return None
+    return value if all("A" <= char <= "Z" for char in value) else None
+
+
+def _currency(budget: BudgetDetail | None) -> str | None:
+    """Return a valid budget currency without propagating malformed data."""
+    return _valid_currency(None if budget is None else budget.currency)
 
 
 def _usable(budget: BudgetDetail | None) -> bool:
@@ -208,7 +242,7 @@ def _window_usage_percentage(
 def _budget_used(data: UsageData | None, budget: BudgetDetail | None) -> Decimal | None:
     """Prefer raw matching-window usage, then derive it from top-level data."""
     del data
-    if not _usable(budget):
+    if not _usable(budget) or _currency(budget) is None:
         return None
     window = _matching_period_window(budget)
     if window is not None and window.used is not None:
@@ -230,7 +264,7 @@ def _budget_limit(
 ) -> Decimal | None:
     """Prefer a matching window amount, then use the top-level allowance."""
     del data
-    if not _usable(budget):
+    if not _usable(budget) or _currency(budget) is None:
         return None
     window = _matching_period_window(budget)
     if window is not None and window.amount is not None:
@@ -256,7 +290,7 @@ def _budget_remaining(
 def _currency_unit(data: UsageData | None, budget: BudgetDetail | None) -> str | None:
     """Return the budget's ISO currency when present."""
     del data
-    return None if budget is None else budget.currency
+    return _currency(budget)
 
 
 def _pace_unit(data: UsageData | None, budget: BudgetDetail | None) -> str | None:
@@ -603,7 +637,15 @@ class MistralSensor(CoordinatorEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """Return true only for a successful snapshot with a real value."""
-        return super().available and self._value() is not None
+        if not (super().available and self._value() is not None):
+            return False
+        if (
+            MONETARY is not None
+            and self.entity_description.last_reset_fn is not None
+            and self.last_reset is None
+        ):
+            return False
+        return True
 
     @property
     def native_value(self) -> Any:
@@ -632,9 +674,17 @@ class MistralSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.last_reset_fn is None:
             return self.entity_description.last_reset
         data = self.coordinator.data
-        if data is None:
+        if data is None or MONETARY is None:
             return None
-        return self.entity_description.last_reset_fn(data)
+        reset = self.entity_description.last_reset_fn(data)
+        if not isinstance(reset, datetime):
+            return None
+        try:
+            if reset.tzinfo is None or reset.utcoffset() is None:
+                return None
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return reset
 
 
 async def async_setup_entry(

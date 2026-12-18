@@ -35,6 +35,25 @@ _LOGGER = logging.getLogger(__name__)
 
 ADMIN_UPDATE_INTERVAL = timedelta(hours=6)
 ADMIN_ANALYTICS_LOOKBACK = timedelta(days=7)
+_RETRY_MIN_SECONDS = 60
+_RETRY_MAX_SECONDS = 86400
+
+
+def _sanitize_retry_after(value: object) -> int | None:
+    """Return a positive integer retry delay clamped to [60 seconds, 24 hours]."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    try:
+        normalized = int(value)
+        if normalized <= 0:
+            return None
+        sanitized = max(_RETRY_MIN_SECONDS, min(_RETRY_MAX_SECONDS, normalized))
+        # The floor matches the Vibe CLI refresh limit; the ceiling is policy.
+        timedelta(seconds=sanitized)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return sanitized
+
 
 _NATIVE_RETRY_AFTER = (
     "retry_after" in inspect.signature(UpdateFailed.__init__).parameters
@@ -87,9 +106,7 @@ class _BaseCoordinator(DataUpdateCoordinator[_DataT]):
 
     def _rate_limit_error(self, err: MistralRateLimitError) -> _CompatUpdateFailed:
         """Build a safe error and apply the old-HA retry interval fallback."""
-        retry_after = err.retry_after
-        if retry_after is None or retry_after <= 0:
-            retry_after = None
+        retry_after = _sanitize_retry_after(err.retry_after)
 
         if not _NATIVE_RETRY_AFTER and retry_after is not None:
             self.update_interval = timedelta(seconds=retry_after)
