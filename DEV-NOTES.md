@@ -8,6 +8,41 @@
 
 ## Log
 
+### 2026-12-18 — Subtask B (api.py) implemented; reconciliation note
+- api.py created per plan B; import/__all__ (19 names) + parser smoke tests +
+  mocked-transport smoke tests all PASS (headers, timeout, status-before-body,
+  admin auth, 404-only route fallback, analytics aggregation, Retry-After,
+  budget-403 degradation).
+- RECONCILIATION (B vs F plan conflict): naive timestamps are treated as UTC
+  (B plan, defensive parsing) — F.md's "naive timestamps raise" expectation is
+  OVERRIDDEN; F must assert naive→UTC-assumed and only unparseable/wrong-type
+  timestamps raise MistralResponseError. Live API always returns Z-suffixed
+  timestamps, so this is defense-in-depth only.
+- aiohttp installed --user --break-system-packages for local verification only
+  (HA provides it at runtime; manifest requirements stay []).
+
+### 2026-12-18 — Subtask A (scaffold) DONE — commit 3af966e (single clean root)
+- Delivered: hacs.json, manifest.json, const.py, README.md, LICENSE, validate.yml
+  (+dependabot.yml), brand/icon.png (generated 256x256 bolt), pyproject.toml,
+  requirements_test.txt (pin 0.13.205), .gitignore.
+- Review loop round 1: 8 findings -> REAL: F1 (hacs/action rejects private repos;
+  fixed with job-level if: github.event.repository.private == false), F8 (console
+  pytest cannot import custom_components; fixed with pythonpath=["."]), F5 (docs
+  sanitization), F6 (gitignore hygiene + untrack .vibe), F7 (action SHA pins +
+  Dependabot). DISPROVED: F2/F3 (intermediate CI red states - resolve by first
+  push sequencing), F4 (wheel artifact irrelevant to HACS install).
+- Review loop round 2 (on fixes): G1 (official validators execute mutable GHCR
+  images - REAL but risk-ACCEPTED with persist-credentials:false + documentation;
+  custom digest-pinned wrappers rejected because HACS catalog docs require the
+  official actions), G2 (sensitive data in git history - fixed by orphan-root
+  history rewrite + reflog expire + gc; verified old objects unresolvable, no
+  sensitive patterns in any reachable blob, tree byte-identical), G3 (file-wide
+  yamllint exemption - fixed with per-line disable-line comments; note yamllint
+  has no disable-next-line).
+- Final verifier: PASS all 12 checks. Open accepted risks: mutable validator
+  images upstream (documented); HACS job skips while repo is private (by design,
+  auto-activates on public).
+
 ### 2026-12-18 — M3 complete: 6 plans delivered, cross-subtask conflicts reconciled
 - All planners done (A scaffold, B api, C config flow, D coordinator+sensors,
   E translations, F tests). Detailed per-subtask plans held by the orchestrator outside
