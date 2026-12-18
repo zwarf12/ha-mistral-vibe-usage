@@ -211,8 +211,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Start reauthentication without logging or mutating existing credentials.
 
-HA retains them in entry.data and in the active flow's init_data.
-"""
+        HA retains them in entry.data and in the active flow's init_data.
+        """
         del entry_data  # Remove only this local reference, not HA's reference.
         return await self.async_step_reauth_confirm()
 

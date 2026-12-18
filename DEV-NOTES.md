@@ -167,3 +167,8 @@
   without printing); (2) add the 4-case reauth reload matrix incl. unchanged
   key/title + listener; (3) version-aware abort test: pending-reauth + user flow ->
   already_in_progress on HA 2025.1.4, already_configured on 2025.8+.
+- Accepted residual (C fix re-review, LOW): rare double reload if an options update
+  interleaves with a pending reauth that submits an unchanged key (listener reload +
+  explicit fallback schedule). Requires concurrent administrative flows; HA setup_lock
+  serializes them (no corruption, just a duplicate cycle). Coalescing/single-flight
+  reload machinery rejected as disproportionate complexity. Documented, not fixed.
