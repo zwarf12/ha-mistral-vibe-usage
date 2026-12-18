@@ -15,6 +15,8 @@ import aiohttp
 
 from .const import ADMIN_API_BASE, BUDGET_URL, SUBSCRIPTION_URL, WHOAMI_URL
 
+MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+
 __all__ = [
     "AdminRateLimit",
     "Budget",
@@ -221,7 +223,7 @@ def _as_decimal(value: Any, path: str) -> Decimal | None:
         return None
     try:
         parsed = Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError, OverflowError):
+    except (InvalidOperation, ValueError, TypeError, OverflowError, RecursionError):
         raise _invalid_field(path) from None
     if not parsed.is_finite():
         raise _invalid_field(path)
@@ -277,12 +279,12 @@ def _as_datetime(value: Any, path: str) -> datetime | None:
         text = f"{text[:-1]}+00:00"
     try:
         parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        else:
+            parsed = parsed.astimezone(timezone.utc)
     except (ValueError, TypeError, OverflowError):
         raise _invalid_field(path) from None
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    else:
-        parsed = parsed.astimezone(timezone.utc)
     return parsed
 
 
@@ -575,6 +577,7 @@ class MistralClient:
                 headers=headers,
                 params=params,
                 timeout=aiohttp.ClientTimeout(total=10),
+                allow_redirects=False,
             ) as response:
                 status = response.status
                 if status == 401:
@@ -609,14 +612,34 @@ class MistralClient:
                     )
 
                 try:
-                    body = await response.read()
+                    if (
+                        response.content_length is not None
+                        and response.content_length > MAX_RESPONSE_BYTES
+                    ):
+                        raise MistralResponseError(
+                            f"Mistral response body exceeds {MAX_RESPONSE_BYTES} "
+                            f"bytes at {path} (status {status})",
+                            status=status,
+                        )
+                    chunks: list[bytes] = []
+                    total_bytes = 0
+                    async for chunk in response.content.iter_chunked(65536):
+                        total_bytes += len(chunk)
+                        if total_bytes > MAX_RESPONSE_BYTES:
+                            raise MistralResponseError(
+                                f"Mistral response body exceeds {MAX_RESPONSE_BYTES} "
+                                f"bytes at {path} (status {status})",
+                                status=status,
+                            )
+                        chunks.append(chunk)
+                    body = b"".join(chunks)
                 except (aiohttp.ClientError, asyncio.TimeoutError, TimeoutError):
                     raise MistralConnectionError(
                         f"Mistral connection failure at {path}"
                     ) from None
                 try:
                     payload = json.loads(body)
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, RecursionError):
                     raise MistralResponseError(
                         f"Invalid JSON from Mistral at {path}", status=status
                     ) from None
