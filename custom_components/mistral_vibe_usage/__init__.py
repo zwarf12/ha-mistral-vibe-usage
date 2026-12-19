@@ -75,11 +75,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> b
         admin_coordinator = MistralAdminCoordinator(hass, entry, client)
         try:
             await admin_coordinator.async_config_entry_first_refresh()
-        except (ConfigEntryNotReady, ConfigEntryAuthFailed) as err:
+        except (ConfigEntryNotReady, ConfigEntryAuthFailed):
             _LOGGER.warning(
-                "Mistral Admin API initial refresh failed (%s); "
-                "keeping the coordinator for a later retry",
-                type(err).__name__,
+                "Mistral Admin API initial refresh failed; "
+                "keeping the coordinator for a later retry"
             )
             retry = getattr(admin_coordinator.last_exception, "retry_after", None)
             sanitized = _sanitize_retry_after(retry)

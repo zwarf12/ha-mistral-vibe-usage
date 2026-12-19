@@ -199,3 +199,110 @@
   than requested. Policy (b): D-F2 uses unavailability, not dynamic state_class,
   because the prototyped toggling still corrupted statistics across context
   transitions and caused state_class_removed repairs and capability flapping.
+
+### 2026-12-18 — Subtask D DONE — commits a30d023, 9b0d835, 2af12cb
+- Delivered: helpers.py (pure Decimal pace math), coordinator.py (primary+admin,
+  retry clamp [60s,24h] both HA paths, admin first-refresh retry preservation),
+  __init__.py (runtime_data, one device/customer, guarded legacy listener, admin
+  failure isolation), sensor.py (20 primary + 5 admin sensors), binary_sensor.py (3).
+- Findings: D-F1 unbounded Retry-After (FIXED clamp), D-F5 native-HA initial admin
+  429 ignored (FIXED), D-F2 TOTAL w/o last_reset corrupts statistics (FIXED via
+  unavailability - dynamic state_class prototyped and REJECTED: transition
+  counterexample), D-F3 unvalidated currency units (FIXED 3-uppercase gate),
+  D-F4 oversized numbers crash state validation (FIXED bounds incl. Decimal
+  copy_abs magnitude check after float-rounding edge found in re-review).
+- Final verifier: PASS, 73/73 functional tests on HA 2025.1.4 (28 entities with
+  admin key, 23 without; degraded budget; admin isolation; retry matrices;
+  currency/number guards; helpers math; unload; options reload).
+- F-test caveat recorded: suggested_display_precision does NOT round stored state
+  (assert the full-precision synthetic usage state, not its display-rounded form;
+  the synthetic half-elapsed window has a days state of "14.0").
+
+### 2026-12-18 — Subtask E DONE — commits d62dbfe + copy fixes
+- strings.json + translations/en.json byte-identical, literal English, all keys
+  cross-checked against Python (25 sensor + 3 binary + flow keys incl.
+  already_in_progress). Review found 3 LOW copy issues, fixed: admin names now
+  "(latest day)", options copy says primary-only interval + admin fixed 6h,
+  missing_permission text covers both primary and admin contexts.
+
+### F CONSOLIDATED CHECKLIST (all review-driven additions; F.md + this list are binding)
+1. Test venv: pytest-homeassistant-custom-component==0.13.205 + pycares==4.4.0
+   (newer pycares breaks HA 2025.1.4 teardown). Add pycares pin to
+   requirements_test.txt if the failure reproduces.
+2. aioclient_mock CANNOT prove allow_redirects=False (discards kwarg) - spy on
+   session.get or use a real loopback aiohttp server for the redirect regression
+   (target never hit, no x-api-key/Authorization forwarded, MistralResponseError
+   with the 3xx status).
+3. 3xx -> MistralResponseError -> config flow maps "unknown" (not cannot_connect),
+   coordinator maps UpdateFailed.
+4. MAX_RESPONSE_BYTES == 10485760: exact-cap valid JSON accepted; cap+1 rejected
+   via BOTH declared Content-Length (early, body not iterated) and chunked
+   streaming routes; status==200 on the error.
+5. Boundary timestamps 0001-01-01T00:00:00+01:00 / 9999-12-31T23:59:59-01:00 ->
+   field-specific MistralResponseError. NAIVE timestamps are ACCEPTED as UTC
+   (reconciliation) - only unparseable/wrong-type raise.
+6. Deep JSON (b"["*10000+b"]"*10000) and deep-decimal inputs -> MistralResponseError,
+   never raw RecursionError.
+7. No-canary assertions scoped to caplog + FORM/ABORT results ONLY; CREATE_ENTRY
+   result["data"] contains the key by design - assert field-by-field, never print.
+8. Reauth 4-case reload matrix: changed+listener=1, unchanged+listener=1 (regression
+   for C-F1), changed+no-listener=1, unchanged+no-listener=1; all reauth_successful;
+   admin key + options preserved.
+9. Abort test: pending reauth + user flow same customer -> already_in_progress on
+   HA 2025.1.4 (already_configured on 2025.8+ per source - note only, cannot execute).
+10. Stored states keep FULL precision (suggested_display_precision does not round):
+    assert the full-precision synthetic usage state, not its display-rounded form;
+    the synthetic half-elapsed window has a days state of "14.0".
+11. D-fix regressions: retry sanitizer table (1->60, 86401->86400, 10**20->86400,
+    invalid->None); admin first-refresh 429 interval matrix (86400->86400s, 1->60s,
+    invalid->21600s, recovery restores 21600s); used sensor unavailable when
+    windows=() but available with matching month window (static TOTAL + last_reset);
+    currency gate (EUR ok; eur/20k-char -> monetary+pace unavailable, percentage
+    available); oversized numbers unavailable (310-digit int, 256-digit, 1e9999,
+    300-decimal) WITHOUT .state raising; Decimal("999999999999999.99") AVAILABLE
+    (round-2 boundary regression).
+12. E cross-checks: strings.json == translations/en.json byte-identical; entity
+    key sets match sensor.py/binary_sensor.py; flow error/abort keys match.
+13. Entity counts: 28 with admin key (20 primary + 5 admin + 3 binary), 23 without.
+
+### Subtask F fix round 2 (FINAL) — CI reproducibility
+- The pytest job pins `pip==26.3.1` before the constrained dependency install.
+  PyPI metadata for that release declares `Requires-Python: >=3.10`, so it supports
+  the workflow's Python 3.12 interpreter.
+- Accepted residual: the `mock-open`, `paho-mqtt`, `fnvhash`, and `PyRIC` sdists
+  still resolve their build backends inside isolated builds. All 125 runtime pins
+  matched a fresh freeze byte-identically; full hermetic builds
+  (`build-constraints`/hashes) are accepted as out of scope for this repo.
+
+### 2026-12-18 — Subtask F DONE — commits 5ea789a, df950d9, 4fdc732
+- Delivered: 276 tests (conftest, test_api, test_helpers, test_config_flow,
+  test_sensor, test_translations, test_const, test_assertion_safety),
+  requirements_test.txt (+pycares pin), constraints-test.txt (125 pins), CI
+  updates (constraints install, pip pin, --show-capture=no).
+- Review round 1 (mutation testing): 8+13 coverage gaps found (mutants surviving
+  184/184) - ALL fixed with new tests; privacy HIGH: fixtures used exact live
+  account figures - replaced with synthetic (400.00/123.456/30.864 EUR, reset
+  2027-03-01, frozen now 2027-02-15); canary-printing assertion patterns fixed
+  (boolean-first, opaque parametrization, --show-capture=no, meta-tests).
+- Review round 2: parametrized-header canary leak (fixed opaque scenario ids),
+  vacuous meta-test exit check (fixed JUnit XML rigor), pip float (fixed pip
+  pin 26.3.1; sdist build-backend residual accepted+documented).
+- Final verifier: PASS 8/8 - 276 passed in fresh AND existing venv, constraints
+  byte-identical freeze, all 13 checklist items covered, zero live-value matches,
+  zero canary leaks in failure output, scope clean.
+- REMAINING BEFORE PUSH: git history still contains live-derived values in
+  intermediate commits (tests + DEV-NOTES) - final history sanitization required
+  (nothing pushed yet; no remotes configured).
+
+### M5 fix round 1 — accepted residuals and fixes
+
+M5-1 accepted residual (old HA): on HA versions without native ConfigEntryNotReady.retry_after propagation (source-verified 2024.12.5, executed 2025.1.4), an initial primary 429 does not honor Retry-After. HA uses 5/10/20/40/80-second base setup-retry delays plus 0.05-0.50s jitter, capped at ~80s between attempts; during startup it may retry on EVENT_HOMEASSISTANT_STARTED without backoff. Bounded but not Retry-After compliant. Integration-owned timers were prototyped and rejected (duplicate/accumulating retries or unsafe LOADED-with-no-entities semantics). HA 2026.12+ source has native propagation. Raising the minimum HA version is the clean alternative - deferred as a compatibility decision.
+
+M5-3 accepted residual (v0.1.0): rotating the admin key requires removing and re-adding the integration; have both the primary and replacement admin keys available. Full admin-key reconfigure is planned for a later release. The mitigation is credential-safe category logging on initial failure and each success-to-failure transition; repeated failed polls stay silent.
+
+Summary of fixes 1-5:
+- FIX 1 (M5-2): gathered primary and Admin endpoint failures now use one ordered reducer; auth outranks rate limits, rate limits retain the maximum sanitized retry delay, and only a sole budget 403 degrades.
+- FIX 2 (M5-4): nullable PAYG/enterprise flags preserve missing and null values as None, while explicit false remains false and binary sensors retain budget-first fallback semantics.
+- FIX 3 (M5-5): string native states over HA's 255-character limit become unavailable instead of being truncated or raising during entity writes.
+- FIX 4 (M5-6): week and 5h inner-window percentages now inherit the containing budget's usability gate, including zero and null window values.
+- FIX 5 (M5-3 mitigation): Admin failures log only allowlisted categories on initial failure and success-to-failure transitions, without exception text, tracebacks, keys, or repeated-poll spam; admin key rotation remains remove/re-add in v0.1.0.

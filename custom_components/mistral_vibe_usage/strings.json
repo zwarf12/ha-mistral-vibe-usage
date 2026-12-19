@@ -1,0 +1,145 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Mistral",
+        "description": "Enter a Mistral API key to retrieve Vibe Code and API billing usage. An Enterprise Admin API key is optional.",
+        "data": {
+          "api_key": "Mistral API key",
+          "admin_api_key": "Admin API key (optional)"
+        },
+        "data_description": {
+          "api_key": "Used for Mistral whoami, subscription, and billing budget requests.",
+          "admin_api_key": "Optional Enterprise Admin API key for admin rate-limit and Vibe analytics sensors. Leave blank if unused."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Mistral Vibe Usage",
+        "description": "Enter a new Mistral API key for the same customer. The customer ID must match the existing config entry.",
+        "data": {
+          "api_key": "New Mistral API key"
+        },
+        "data_description": {
+          "api_key": "The replacement key must belong to the same Mistral customer. The Admin API key is not changed here."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid Mistral API key.",
+      "cannot_connect": "Could not connect to Mistral. Check your network connection and try again.",
+      "missing_permission": "The key lacks the required permission. A primary Mistral API key also requires a Vibe seat and budget; an optional Admin API key requires Admin API access.",
+      "unknown": "An unexpected error occurred. Check the Home Assistant logs for details.",
+      "invalid_admin_auth": "Invalid Mistral Admin API key. Leave it blank or enter a valid Enterprise Admin API key."
+    },
+    "abort": {
+      "already_configured": "This Mistral customer is already configured.",
+      "reauth_successful": "Re-authentication was successful.",
+      "unique_id_mismatch": "The new API key belongs to a different Mistral customer. Use a key for the originally configured customer.",
+      "already_in_progress": "Configuration flow is already in progress"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Mistral Vibe Usage options",
+        "description": "Configure how often primary Mistral account, plan, and billing-budget data is refreshed. Admin rate limits and analytics refresh every 6 hours.",
+        "data": {
+          "scan_interval": "Primary polling interval (seconds)"
+        },
+        "data_description": {
+          "scan_interval": "Between 300 and 86400 seconds; defaults to 900 seconds (15 minutes)."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vibe_usage_percentage": {
+        "name": "Vibe usage"
+      },
+      "vibe_budget_used": {
+        "name": "Vibe budget used"
+      },
+      "vibe_budget_remaining": {
+        "name": "Vibe budget remaining"
+      },
+      "vibe_budget_limit": {
+        "name": "Vibe budget limit"
+      },
+      "vibe_reset_at": {
+        "name": "Vibe reset at"
+      },
+      "vibe_days_until_reset": {
+        "name": "Vibe days until reset"
+      },
+      "vibe_pace_per_day": {
+        "name": "Vibe pace"
+      },
+      "vibe_projected_percentage": {
+        "name": "Vibe projected usage"
+      },
+      "vibe_week_usage_percentage": {
+        "name": "Vibe weekly usage"
+      },
+      "vibe_5h_usage_percentage": {
+        "name": "Vibe 5h usage"
+      },
+      "api_usage_percentage": {
+        "name": "API usage"
+      },
+      "api_budget_used": {
+        "name": "API budget used"
+      },
+      "api_budget_remaining": {
+        "name": "API budget remaining"
+      },
+      "api_budget_limit": {
+        "name": "API budget limit"
+      },
+      "api_reset_at": {
+        "name": "API reset at"
+      },
+      "api_days_until_reset": {
+        "name": "API days until reset"
+      },
+      "api_pace_per_day": {
+        "name": "API pace"
+      },
+      "api_projected_percentage": {
+        "name": "API projected usage"
+      },
+      "plan_name": {
+        "name": "Plan"
+      },
+      "organization_name": {
+        "name": "Organization"
+      },
+      "admin_requests_per_second": {
+        "name": "Admin requests per second"
+      },
+      "admin_vibe_tokens_input": {
+        "name": "Admin Vibe input tokens (latest day)"
+      },
+      "admin_vibe_tokens_output": {
+        "name": "Admin Vibe output tokens (latest day)"
+      },
+      "admin_vibe_tokens_cached": {
+        "name": "Admin Vibe cached tokens (latest day)"
+      },
+      "admin_vibe_sessions": {
+        "name": "Admin Vibe sessions (latest day)"
+      }
+    },
+    "binary_sensor": {
+      "vibe_payg": {
+        "name": "Vibe pay-as-you-go"
+      },
+      "api_payg": {
+        "name": "API pay-as-you-go"
+      },
+      "vibe_over_pace": {
+        "name": "Vibe over pace"
+      }
+    }
+  }
+}

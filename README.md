@@ -31,6 +31,19 @@ Vibe Usage**.
 - **Scan interval:** optional polling interval in seconds. The default is
   **900 seconds**, and the allowed range is **300–86400 seconds**.
 
+### Admin key rotation in v0.1.0
+
+An admin-key failure affects only the optional Admin sensors; primary plan and
+budget sensors continue to refresh. v0.1.0 does not provide an in-app flow for
+replacing the admin key. If that key is rotated or revoked, remove and re-add
+**Mistral Vibe Usage**, then enter the primary key and replacement admin key.
+Have both the primary and replacement admin keys available before removing the
+existing entry. Full admin-key reconfigure is planned for a later release.
+
+Admin failure logs use a fixed category (`auth`, `permission`, `connection`,
+`rate_limit`, `response`, or `other`); these category messages contain no key
+material.
+
 ## Sensors
 
 The sensor keys below are the stable identifiers used by the integration.
@@ -104,6 +117,7 @@ when pay-as-you-go overage is present and are **never clamped** to 100.
 A missing budget, a non-positive initial budget, or a null currency means
 there is no usable allowance; it does **not** mean 0% usage. Remaining budget
 is limit minus used and is not clamped, so a negative value represents overage.
+This availability rule also applies to the week and 5h inner-window percentage sensors.
 
 ## Pace and projection
 
