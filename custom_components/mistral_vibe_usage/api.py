@@ -5,7 +5,7 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -16,6 +16,8 @@ import aiohttp
 from .const import ADMIN_API_BASE, BUDGET_URL, SUBSCRIPTION_URL, WHOAMI_URL
 
 MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+_RETRY_MIN_SECONDS = 60
+_RETRY_MAX_SECONDS = 86400
 
 __all__ = [
     "AdminRateLimit",
@@ -87,6 +89,56 @@ class MistralResponseError(MistralError):
         self.status = status
 
 
+def _sanitize_retry_after(value: object) -> int | None:
+    """Return a positive integer retry delay clamped to [60 seconds, 24 hours]."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    try:
+        normalized = int(value)
+        if normalized <= 0:
+            return None
+        sanitized = max(_RETRY_MIN_SECONDS, min(_RETRY_MAX_SECONDS, normalized))
+        # The floor matches the Vibe CLI refresh limit; the ceiling is policy.
+        timedelta(seconds=sanitized)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return sanitized
+
+
+def _raise_endpoint_errors(results: tuple[Any, ...]) -> None:
+    """Raise one deterministic error from gathered endpoint results.
+
+    Cancellation and other BaseExceptions retain priority. Authentication then
+    rate limiting take precedence over other failures; ties retain endpoint order.
+    """
+    errors = tuple(result for result in results if isinstance(result, BaseException))
+    for error in errors:
+        if not isinstance(error, Exception):
+            raise error
+
+    for error in errors:
+        if isinstance(error, MistralAuthError):
+            raise error
+
+    rate_limits = tuple(
+        error for error in errors if isinstance(error, MistralRateLimitError)
+    )
+    if rate_limits:
+        selected = rate_limits[0]
+        selected_retry = _sanitize_retry_after(selected.retry_after)
+        for candidate in rate_limits[1:]:
+            candidate_retry = _sanitize_retry_after(candidate.retry_after)
+            if candidate_retry is not None and (
+                selected_retry is None or candidate_retry > selected_retry
+            ):
+                selected = candidate
+                selected_retry = candidate_retry
+        raise MistralRateLimitError(str(selected), retry_after=selected_retry) from None
+
+    if errors:
+        raise errors[0]
+
+
 @dataclass(frozen=True, slots=True)
 class WhoAmI:
     """Identity and plan information for the primary API key."""
@@ -106,9 +158,9 @@ class Subscription:
     """Subscription-level billing flags."""
 
     plan_name: str | None
-    payg_enabled: bool = False
-    vibe_payg_enabled: bool = False
-    enterprise: bool = False
+    payg_enabled: bool | None = None
+    vibe_payg_enabled: bool | None = None
+    enterprise: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +183,7 @@ class BudgetDetail:
     initial_budget: Decimal | None = None
     currency: str | None = None
     reset_at: datetime | None = None
-    payg_enabled: bool = False
+    payg_enabled: bool | None = None
     windows: tuple[BudgetWindow, ...] = ()
     usable: bool = False
 
@@ -355,14 +407,10 @@ def parse_whoami(payload: Any) -> WhoAmI:
         plan_name=_as_str(data.get("plan_name"), "plan_name"),
         customer_id=customer_id,
         organization_id=_as_str(data.get("organization_id"), "organization_id"),
-        organization_name=_as_str(
-            data.get("organization_name"), "organization_name"
-        ),
+        organization_name=_as_str(data.get("organization_name"), "organization_name"),
         workspace_id=_as_str(data.get("workspace_id"), "workspace_id"),
         workspace_name=_as_str(data.get("workspace_name"), "workspace_name"),
-        is_vibe_api_key=bool(
-            _as_bool(data.get("is_vibe_api_key"), "is_vibe_api_key")
-        ),
+        is_vibe_api_key=bool(_as_bool(data.get("is_vibe_api_key"), "is_vibe_api_key")),
     )
 
 
@@ -371,11 +419,9 @@ def parse_subscription(payload: Any) -> Subscription:
     data = _require_mapping(payload, "payload")
     return Subscription(
         plan_name=_as_str(data.get("plan_name"), "plan_name"),
-        payg_enabled=bool(_as_bool(data.get("payg_enabled"), "payg_enabled")),
-        vibe_payg_enabled=bool(
-            _as_bool(data.get("vibe_payg_enabled"), "vibe_payg_enabled")
-        ),
-        enterprise=bool(_as_bool(data.get("enterprise"), "enterprise")),
+        payg_enabled=_as_bool(data.get("payg_enabled"), "payg_enabled"),
+        vibe_payg_enabled=_as_bool(data.get("vibe_payg_enabled"), "vibe_payg_enabled"),
+        enterprise=_as_bool(data.get("enterprise"), "enterprise"),
     )
 
 
@@ -409,9 +455,7 @@ def _parse_budget_detail(payload: Any, path: str = "budget") -> BudgetDetail:
             for index, window in enumerate(raw_windows)
         )
 
-    initial_budget = _as_decimal(
-        data.get("initial_budget"), f"{path}.initial_budget"
-    )
+    initial_budget = _as_decimal(data.get("initial_budget"), f"{path}.initial_budget")
     currency = _as_str(data.get("currency"), f"{path}.currency")
     usable = (
         initial_budget is not None
@@ -426,9 +470,7 @@ def _parse_budget_detail(payload: Any, path: str = "budget") -> BudgetDetail:
         initial_budget=initial_budget,
         currency=currency,
         reset_at=_as_datetime(data.get("reset_at"), f"{path}.reset_at"),
-        payg_enabled=bool(
-            _as_bool(data.get("payg_enabled"), f"{path}.payg_enabled")
-        ),
+        payg_enabled=_as_bool(data.get("payg_enabled"), f"{path}.payg_enabled"),
         windows=windows,
         usable=usable,
     )
@@ -533,10 +575,7 @@ def _parse_vibe_analytics(payload: Any) -> list[VibeAnalyticsDay]:
             value = _as_int(row.get("nb_sessions"), f"{path}.nb_sessions")
             day_bucket["sessions"] += value if value is not None else 0
 
-    return [
-        VibeAnalyticsDay(day=day, **totals[day])
-        for day in sorted(totals)
-    ]
+    return [VibeAnalyticsDay(day=day, **totals[day]) for day in sorted(totals)]
 
 
 def _endpoint_path(url: str) -> str:
@@ -677,14 +716,13 @@ class MistralClient:
             return_exceptions=True,
         )
 
-        if isinstance(whoami_result, BaseException):
-            raise whoami_result
-        if isinstance(subscription_result, BaseException):
-            raise subscription_result
-        if isinstance(budget_result, BaseException) and not isinstance(
-            budget_result, MistralPermissionError
-        ):
-            raise budget_result
+        budget_failure = (
+            budget_result
+            if isinstance(budget_result, BaseException)
+            and not isinstance(budget_result, MistralPermissionError)
+            else None
+        )
+        _raise_endpoint_errors((whoami_result, subscription_result, budget_failure))
 
         fetched_at = datetime.now(timezone.utc)
         if isinstance(budget_result, MistralPermissionError):

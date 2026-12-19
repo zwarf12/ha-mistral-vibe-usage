@@ -1,1 +1,4 @@
 pytest-homeassistant-custom-component==0.13.205
+# Newer pycares leaves HA 2025.1.4's _run_safe_shutdown_loop thread alive at teardown.
+pycares==4.4.0
+ruff==0.17.8

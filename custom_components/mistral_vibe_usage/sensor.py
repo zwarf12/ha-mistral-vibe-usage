@@ -236,8 +236,10 @@ def _window_usage_percentage(
     budget: BudgetDetail | None,
     window_name: str,
 ) -> Any:
-    """Return usage from one unique named window."""
+    """Return usage from one unique named window for a usable allowance."""
     del data
+    if not _usable(budget):
+        return None
     window = _unique_window(budget, (window_name,))
     if window is None:
         return None
@@ -633,11 +635,14 @@ class MistralSensor(CoordinatorEntity, SensorEntity):
         self._attr_device_info = device_info
 
     def _value(self) -> Any:
-        """Return a finite derived value, or None when unavailable."""
+        """Return a finite, HA-valid derived value, or None when unavailable."""
         data = self.coordinator.data
         if data is None:
             return None
-        return _finite_value(self.entity_description.value_fn(data))
+        value = self.entity_description.value_fn(data)
+        if isinstance(value, str) and len(value) > MAX_LENGTH_STATE_STATE:
+            return None
+        return _finite_value(value)
 
     @property
     def available(self) -> bool:

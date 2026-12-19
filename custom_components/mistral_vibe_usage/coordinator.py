@@ -28,6 +28,8 @@ from .api import (
     MistralResponseError,
     UsageData,
     VibeAnalyticsDay,
+    _raise_endpoint_errors,
+    _sanitize_retry_after,
 )
 from .const import DEFAULT_SCAN_INTERVAL
 
@@ -35,24 +37,21 @@ _LOGGER = logging.getLogger(__name__)
 
 ADMIN_UPDATE_INTERVAL = timedelta(hours=6)
 ADMIN_ANALYTICS_LOOKBACK = timedelta(days=7)
-_RETRY_MIN_SECONDS = 60
-_RETRY_MAX_SECONDS = 86400
 
 
-def _sanitize_retry_after(value: object) -> int | None:
-    """Return a positive integer retry delay clamped to [60 seconds, 24 hours]."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    try:
-        normalized = int(value)
-        if normalized <= 0:
-            return None
-        sanitized = max(_RETRY_MIN_SECONDS, min(_RETRY_MAX_SECONDS, normalized))
-        # The floor matches the Vibe CLI refresh limit; the ceiling is policy.
-        timedelta(seconds=sanitized)
-    except (OverflowError, TypeError, ValueError):
-        return None
-    return sanitized
+def _admin_error_category(err: Exception) -> str:
+    """Map an Admin exception to a fixed, non-sensitive log category."""
+    if isinstance(err, MistralAuthError):
+        return "auth"
+    if isinstance(err, MistralPermissionError):
+        return "permission"
+    if isinstance(err, MistralConnectionError):
+        return "connection"
+    if isinstance(err, MistralRateLimitError):
+        return "rate_limit"
+    if isinstance(err, MistralResponseError):
+        return "response"
+    return "other"
 
 
 _NATIVE_RETRY_AFTER = (
@@ -156,7 +155,7 @@ class MistralCoordinator(_BaseCoordinator[UsageData]):
             raise UpdateFailed("Mistral API update failed") from None
         except Exception:
             self._reset_interval()
-            raise
+            raise UpdateFailed("Mistral API update failed") from None
         else:
             self._reset_interval()
             return data
@@ -164,6 +163,15 @@ class MistralCoordinator(_BaseCoordinator[UsageData]):
 
 class MistralAdminCoordinator(_BaseCoordinator[AdminData]):
     """Coordinate optional Admin API data without triggering primary reauth."""
+
+    def _log_failure(self, err: Exception) -> None:
+        """Log one safe category per failure transition, never exception text."""
+        if not self.last_update_success:
+            return
+        _LOGGER.warning(
+            "Mistral Admin API refresh failed (category=%s); admin sensors unavailable",
+            _admin_error_category(err),
+        )
 
     def __init__(
         self,
@@ -185,18 +193,24 @@ class MistralAdminCoordinator(_BaseCoordinator[AdminData]):
         start_ts = int((now - ADMIN_ANALYTICS_LOOKBACK).timestamp())
         end_ts = int(now.timestamp())
         try:
-            rate_limit, analytics = await asyncio.gather(
+            results = await asyncio.gather(
                 self.client.async_admin_rate_limit(),
                 self.client.async_admin_vibe_analytics(start_ts, end_ts),
+                return_exceptions=True,
             )
+            _raise_endpoint_errors(tuple(results))
+            rate_limit, analytics = results
         except MistralRateLimitError as err:
+            self._log_failure(err)
             raise self._rate_limit_error(err) from None
-        except MistralError:
+        except MistralError as err:
             self._reset_interval()
+            self._log_failure(err)
             raise UpdateFailed("Mistral Admin API update failed") from None
-        except Exception:
+        except Exception as err:
             self._reset_interval()
-            raise
+            self._log_failure(err)
+            raise UpdateFailed("Mistral Admin API update failed") from None
         else:
             self._reset_interval()
             return AdminData(
