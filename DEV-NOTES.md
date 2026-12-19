@@ -306,3 +306,26 @@ Summary of fixes 1-5:
 - FIX 3 (M5-5): string native states over HA's 255-character limit become unavailable instead of being truncated or raising during entity writes.
 - FIX 4 (M5-6): week and 5h inner-window percentages now inherit the containing budget's usability gate, including zero and null window values.
 - FIX 5 (M5-3 mitigation): Admin failures log only allowlisted categories on initial failure and success-to-failure transitions, without exception text, tracebacks, keys, or repeated-poll spam; admin key rotation remains remove/re-add in v0.1.0.
+
+### 2026-12-18 — FINAL: history sanitized, delivery ready
+- M5 final review: 7 findings -> FIXED: deterministic multi-endpoint error
+  reduction (auth > max sanitized 429 > precedence; admin gather
+  return_exceptions), tri-state PAYG flags (bool|None, binary sensor fallback
+  on None), 255-char string-state guard, inner-window usable gate, admin
+  category logging + non-MistralError safe handling in both coordinators.
+  ACCEPTED+DOCUMENTED: M5-1 old-HA initial primary 429 (HA backoff caps ~80s;
+  timer workarounds prototyped and rejected), M5-3 admin key rotation
+  (remove/re-add in v0.1.0; reconfigure flow planned later).
+- Final verifier: 353/353 tests PASS in fresh AND existing venv (HA 2025.1.4),
+  constraints byte-identical, integrated HA probe PASS (23/28 entities, exact
+  synthetic states, primary-401 reauth, admin isolation), scope/manifests PASS.
+- History sanitization: squashed dirty range (E-F-M5) into one clean commit on
+  top of clean A-D history; reflog expired + gc prune; verified zero live-value
+  matches across ALL reachable commits, old objects unresolvable, HEAD tree
+  byte-identical to the verified state. 13 commits total.
+- DELIVERY CHECKLIST for owner (zwarf12): 1) make repo public (HACS action
+  auto-activates via the workflow condition); 2) push master to
+  github.com/zwarf12/ha-mistral-vibe-usage (deploy key already added);
+  3) create release tag v0.1.0 (manifest version 0.1.0); 4) optional: submit to
+  hacs/default catalog (separate PR, requires public repo + passing actions);
+  5) replace placeholder brand icon with real Mistral branding if desired.
